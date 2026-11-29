@@ -32,7 +32,10 @@ export const VARIANTS: Record<VarName, { label: string; opts: [Opt, string][]; d
   // the dark as silhouettes, one at a time in the light, the line looping on its own or under the arrows, the names
   // and a drag. The client asked for v2 as a bold idea to try. Settled on v2, the stage (2026-11-13): only the
   // stage, without the switch, framed and lit as brightly as the row was; the row stays in the code, hidden.
-  models: { label: 'Artists', opts: [['row', 'v1 · row'], ['stage', 'v2 · spotlight']], def: 'stage', settled: true },
+  // v3, the column (2026-11-30, Gio's idea; ModelsColumn.astro, src/column3d): the artists' prints pasted on a
+  // concrete pillar that turns as the page scrolls. Shown in place of the stage; the stage and the row stay in the
+  // code, hidden (to bring the stage back: def 'stage').
+  models: { label: 'Artists', opts: [['row', 'v1 · row'], ['stage', 'v2 · spotlight'], ['column', 'v3 · column']], def: 'column', settled: true },
 };
 
 export const NAMES = Object.keys(VARIANTS) as VarName[];

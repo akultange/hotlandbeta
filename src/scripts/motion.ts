@@ -300,6 +300,8 @@ function depth() {
 /* ---------- Smooth scrolling with a mouse or trackpad ---------- */
 function smooth(L: typeof Lenis) {
   const lenis = new L({ lerp: 0.12, anchors: true, allowNestedScroll: true, stopInertiaOnNavigate: true });
+  // (for the parts of the page that take it somewhere: the column's names, ModelsColumn.astro)
+  (window as unknown as { __lenis?: unknown }).__lenis = lenis;
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((time) => lenis.raf(time * 1000));
   gsap.ticker.lagSmoothing(0);
