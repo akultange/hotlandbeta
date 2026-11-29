@@ -2,10 +2,11 @@
    The artists' column (ModelsColumn.astro; the scene: src/column3d)
    The section holds still on the screen, edge to edge, while the page scrolls on through it: the track is a
    screen tall plus a stretch per artist after the first, and the stage stands in it (sticky). The 3D fills the
-   stage; over it, on the left as every section's: the heading and its line at the top, her number, her name in
-   the Dial and her two lines at the foot, and every name as a tab along the very bottom (the stage's row of names:
-   the Label's small capitals on one hairline, the one in the light over a seam of the light). On a phone the pillar
-   stands in the middle and her words under it, above the dock.
+   stage; over it, on the left as every section's: the heading and its line at the top, every name as a tab under
+   them (the stage's row of names, on top as the client asked for the stage on 2026-11-23: the Label's small
+   capitals on one hairline, the one in the light over a seam of the light), kept to the left so it never crosses
+   the pillar; and at the foot her number, her name in the Dial and her two lines, clear of the page's corner. On a
+   phone the pillar stands in the middle and her words under it, above the dock.
    ===================================================================== */
 .mcl { --mcl-per: 55svh; position: relative; padding: 0; }
 .mcl-track { position: relative; height: calc(100svh + 75svh + (var(--mcl-n, 7) - 1) * var(--mcl-per)); }   /* (75svh: the column's own stretch, INTRO in the script) */
@@ -16,11 +17,11 @@
 .mcl-from { position: absolute; pointer-events: none; }
 
 /* over the picture: nothing catches the pointer but the words that are buttons (the pillar is under them) */
-.mcl-ui { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-rows: auto 1fr auto auto; pointer-events: none; }
+.mcl-ui { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-rows: auto auto 1fr auto; pointer-events: none; }
 .mcl-ui button { pointer-events: auto; }
 .mcl-top { padding-top: clamp(96px, 13vh, 150px); }
 .mcl-top .body { max-width: 34ch; margin-top: var(--head-gap); color: var(--ash); }
-.mcl-her { align-self: end; padding-bottom: clamp(18px, 3.2vh, 36px); }
+.mcl-her { grid-row: 4; align-self: end; padding-bottom: clamp(60px, 9vh, 96px); }
 .mcl-her > * { max-width: min(46%, 560px); transition: opacity .18s ease, translate .18s ease; }
 .mcl.swap .mcl-her > * { opacity: 0; translate: 0 6px; }
 .mcl-no { margin: 0 0 clamp(10px, 1.4vh, 16px); font: var(--label-wght) 13px/1 var(--f-label); font-stretch: var(--label-wdth); letter-spacing: var(--label-track); color: var(--ash); font-variant-numeric: tabular-nums lining-nums; }
@@ -35,8 +36,9 @@
 .mcl-lines { margin: clamp(14px, 2vh, 22px) 0 0; font: 400 clamp(19px, 1.75vw, 27px)/1.22 var(--f-text); letter-spacing: -.012em; color: var(--shirt); text-wrap: balance; }
 .mcl-lines > * { display: block; }
 
-/* every name, a tab, along the foot */
-.mcl-foot { padding-bottom: clamp(14px, 2.6vh, 30px); }
+/* every name, a tab, under the heading, on the left */
+.mcl-foot { grid-row: 2; padding-top: clamp(18px, 3.4vh, 36px); }
+.mcl-foot .mcl-names { max-width: min(48%, 660px); }
 .mcl-names {
   --nm-bloom: 12px;
   display: flex; margin-bottom: calc(-1 * var(--nm-bloom)); padding-bottom: var(--nm-bloom);
@@ -45,7 +47,7 @@
 }
 .mcl-names::-webkit-scrollbar { display: none; }
 .mcl-n {
-  position: relative; flex: 1 1 0; min-width: max-content; height: 48px; padding: 0 clamp(12px, 1.4vw, 22px); border: 0; background: none;
+  position: relative; flex: 1 1 0; min-width: max-content; height: 48px; padding: 0 clamp(8px, .9vw, 14px); border: 0; background: none;
   font: var(--label-wght) 13px/1 var(--f-label); font-stretch: var(--label-wdth); letter-spacing: var(--label-track); text-transform: uppercase;
   color: var(--ash); white-space: nowrap; cursor: pointer; transition: color .3s ease;
 }
@@ -79,7 +81,8 @@
   .mcl-ui { grid-template-rows: auto auto 1fr auto; }
   .mcl-top { padding-top: clamp(76px, 10vh, 100px); }
   .mcl-top .body { display: none; }
-  .mcl-foot { grid-row: 2; padding-top: 10px; padding-bottom: 0; }
+  .mcl-foot { padding-top: 10px; }
+  .mcl-foot .mcl-names { max-width: none; }
   .mcl-her { grid-row: 4; padding-bottom: calc(var(--dock, 76px) + 14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(14 13 13 / .82) 42%); padding-top: 40px; }
   .mcl-her > * { max-width: 100%; }
   .mcl-name { font-size: clamp(54px, 15vw, 84px); }
