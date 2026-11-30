@@ -752,14 +752,30 @@ async function start() {
   const onMove = (e) => view.aim.set((e.clientX / view.w - 0.5) * 2, -(e.clientY / view.h - 0.5) * 2);
   const onUp = (e) => { if (e.pointerType === 'touch') view.aim.set(0, 0); };
   const heard = [['resize', resize], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp]];
-  // (kept smooth on a weaker graphics card: if frames are taking too long, fewer pixels are drawn)
-  let raf = 0, seen = 0, sum = 0, n = 0, last = 0, pr = renderer.getPixelRatio();
+  // The graphics card's pace, not the screen's: a frame is drawn only once the card has finished the one before (a
+  // fence after each frame, looked at without waiting for it). Drawn at the screen's pace, frames piled up on a fast
+  // screen or a slow card, and every second or so the browser held the whole page still until the card had caught up
+  // (a quarter of a second at a time, on a 165 Hz screen with a card needing 5 to 7 ms a frame).
+  // (and kept smooth on a weaker card: drawing fewer than 40 frames a second, it draws fewer pixels)
+  let raf = 0, fence = null, drawn = 0, since = 0, began = 0, pr = renderer.getPixelRatio();
   const loop = (ms) => {
     raf = requestAnimationFrame(loop);
-    if (document.hidden) return;
+    if (document.hidden) { since = 0; return; }
+    if (fence) {
+      if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return;
+      gl.deleteSync(fence);
+      fence = null;
+    }
     draw(clock());
-    const dt = ms - last; last = ms;
-    if (++seen > 40 && dt > 0 && dt < 200 && story.yes < 0) { sum += dt; if (++n === 40) { if (sum / n > 25 && pr > 0.8) { pr = Math.max(0.75, pr * 0.82); renderer.setPixelRatio(pr); resize(); } sum = n = 0; } }
+    fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (!began) began = ms;
+    if (!since || ms - began < 1500) { since = ms; drawn = 0; return; }
+    drawn++;
+    if (ms - since > 1500) {
+      if (story.yes < 0 && drawn * 1000 / (ms - since) < 40 && pr > 0.8) { pr = Math.max(0.75, pr * 0.82); renderer.setPixelRatio(pr); resize(); }
+      since = ms; drawn = 0;
+    }
   };
   return {
     /** Comes alive: from the poster's own moment, framed and lit as it is. */
@@ -776,7 +792,7 @@ async function start() {
       canvas.style.transition = 'none';
       return new Promise((done) => { story.done = done; requestAnimationFrame(() => requestAnimationFrame(() => { story.yes = clock(); })); });
     },
-    stop() { cancelAnimationFrame(raf); for (const [ev, fn] of heard) removeEventListener(ev, fn); try { renderer.dispose(); renderer.forceContextLoss(); } catch {} canvas.remove(); },
+    stop() { cancelAnimationFrame(raf); for (const [ev, fn] of heard) removeEventListener(ev, fn); try { if (fence) gl.deleteSync(fence); renderer.dispose(); renderer.forceContextLoss(); } catch {} canvas.remove(); },
   };
 }
 /** The scene, built and warm: its three handles. */
