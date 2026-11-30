@@ -142,7 +142,7 @@ const shape = (h: { paths: string[]; width: number }) =>
      In the address: ?door=2d keeps the flat door; ?door=still keeps the poster, without the scene; ?door=3d draws
      the scene even on a slow graphics card; ?door=first strikes the poster's light again (hl-door-seen, kept in this
      browser, marks a returning visitor). */
-  type Door3d = { run(): void; open(o?: { onBegin?: () => void }): Promise<void>; stop(): void };
+  type Door3d = { run(): void; open(): Promise<void>; stop(): void };
   let door3d: Door3d | null = null;
   if (gate && behind.length && root.classList.contains('d3')) {
     const want = new URLSearchParams(location.search).get('door');
@@ -225,13 +225,17 @@ const shape = (h: { paths: string[]; width: number }) =>
       gate.classList.add('d3-out');
       const d = door3d;
       if (d && root.classList.contains('d3-on')) {
+        // Everything the answer changes on the page is changed now, in one go, before the door moves: the page begins
+        // (it will show through the doorway as the light clears), and the scene starts its opening once that work is
+        // done (scene.js, open), so a frame held up by it holds up nothing that moves.
         root.classList.add('d3-live');
+        gate.classList.add('out');
+        begin();
         let over = false;
-        const go = () => { if (gate.classList.contains('out')) return; gate.classList.add('out'); begin(); };
-        const done = () => { if (over) return; over = true; clearTimeout(guard); go(); root.classList.add('age-ok'); d.stop(); door3d = null; };
+        const done = () => { if (over) return; over = true; clearTimeout(guard); root.classList.add('age-ok'); d.stop(); door3d = null; };
         // (if the tab is put away mid-way and the frames stop, the door still goes; ?d3debug steps the scene by hand)
         const guard = setTimeout(done, /[?&]d3debug\b/.test(location.search) ? 6e5 : 3000);
-        d.open({ onBegin: go }).then(done, done);
+        d.open().then(done, done);
         return;
       }
       door3d?.stop();

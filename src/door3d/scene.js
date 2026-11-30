@@ -9,7 +9,7 @@
 // "Yes" (open): the light surges in the joint, the slabs come loose and slide into the wall, and the club is behind
 // them: the page itself, which is drawn behind this canvas and shows through the doorway (the doorway is a hole in the
 // picture). At first it is hidden by the light pouring out; the light clears from the middle as we go in, and we go
-// through. About a second and a quarter.
+// through. A little over a second. (The page begins at the answer, before the door moves: AgeGate.astro.)
 // The pictures in ./assets are made by tools/door3d (textures.py: the concrete, the floor, the haze; raster.mjs: the
 // club's sign from its own artwork).
 import * as THREE from 'three';
@@ -579,8 +579,8 @@ function stand(yb, yt, fov) {
 }
 
 // ---------- the story, as functions of time ----------
-const story = { t0: 0, yes: -1, onBegin: null, done: null };
-const view = { par: new THREE.Vector2(), aim: new THREE.Vector2(), v: null, footY: 0 };
+const story = { t0: 0, yes: -1, done: null };
+const view = { par: new THREE.Vector2(), aim: new THREE.Vector2(), v: null, footY: 0, w: 1280, h: 800 };
 /** the shadow of someone passing behind the gap: now and then, for a third of a second */
 const passing = (t) => { let s = 0; for (let k = Math.floor(t / 1.9) - 1; k <= Math.floor(t / 1.9) + 1; k++) { const at = k * 1.9 + hash(k * 3.1) * 1.2, d = (t - at) / (0.26 + hash(k * 5.3) * 0.2); if (d > 0 && d < 1) s = Math.max(s, Math.sin(d * Math.PI) ** 2 * (0.55 + 0.45 * hash(k * 7.7))); } return s; };
 /** the bass behind the door, felt and not heard: a beat every 0.47 s, every fourth one harder */
@@ -607,7 +607,6 @@ function layout() {
 
 /** The opening, second by second from "yes". */
 const T = {
-  begin: 0.06,        // the page begins behind the door (it will show through the doorway)
   part: [0.14, 0.68], // the slabs, once loose (0.05 to 0.12), slide into the wall: start, length
   go: [0.18, 0.92],   // we go in: start, length
   clear: [0.34, 0.62], // the light in the doorway clears from the middle: start, length
@@ -682,13 +681,12 @@ function update(t) {
   fu2.uTime.value = t;
   fu2.uGrain.value = 0.04 * live;
   fu2.uBlur.value = 0.13 * smooth(0.25, 0.75, go);
-  for (const p of [dust, grit]) p.material.uniforms.uPx.value = renderer.getPixelRatio() * Math.min(innerHeight, 1000) / 800;
+  for (const p of [dust, grit]) p.material.uniforms.uPx.value = renderer.getPixelRatio() * Math.min(view.h, 1000) / 800;
 
   if (opening) {
     // the question goes as the answer comes; at the end, the last of the picture
     gate.style.setProperty('--d3-ui', (1 - smooth(0, 0.18, o)).toFixed(3));
     canvas.style.opacity = (1 - smooth(T.fade[0], T.fade[1], o)).toFixed(3);
-    if (o >= T.begin && story.onBegin) { const f = story.onBegin; story.onBegin = null; f(); }
     if (o >= T.fade[1] && story.done) { const f = story.done; story.done = null; f(); }
   }
 }
@@ -697,6 +695,7 @@ function update(t) {
  *  centred). The camera takes the poster's own view and draws only the part of it the window shows. */
 function resize() {
   const w = innerWidth, h = innerHeight, aw = w / h;
+  view.w = w; view.h = h;                        // (read here, not in every frame: reading it there forces a layout)
   renderer.setSize(w, h, false);
   const f = frameFor(aw), ap = f.w / f.h;
   const crop = aw >= ap ? [0, (1 - ap / aw) / 2, 1, ap / aw] : [(1 - aw / ap) / 2, 0, aw / ap, 1];
@@ -748,7 +747,7 @@ async function start() {
   const clock = () => (manual >= 0 ? POSTER_T + manual : POSTER_T + (performance.now() / 1000 - story.t0));   // the scene's own time
   if (manual >= 0) window.__door3d = { at(s) { manual = (story.yes >= 0 ? story.yes - POSTER_T : 0) + s; draw(clock()); } };
   // the picture leans with the pointer; on a touch screen, with a finger dragged across it, and settles back when it lifts
-  const onMove = (e) => view.aim.set((e.clientX / innerWidth - 0.5) * 2, -(e.clientY / innerHeight - 0.5) * 2);
+  const onMove = (e) => view.aim.set((e.clientX / view.w - 0.5) * 2, -(e.clientY / view.h - 0.5) * 2);
   const onUp = (e) => { if (e.pointerType === 'touch') view.aim.set(0, 0); };
   const heard = [['resize', resize], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp]];
   // (kept smooth on a weaker graphics card: if frames are taking too long, fewer pixels are drawn)
@@ -769,9 +768,12 @@ async function start() {
       for (const [ev, fn] of heard) addEventListener(ev, fn);
       if (manual < 0) raf = requestAnimationFrame(loop);
     },
-    /** "Yes". onBegin: called as the slabs come loose (the page may begin: it shows through the doorway); resolves
-     *  once the picture has gone and the page is all there is. */
-    open({ onBegin } = {}) { return new Promise((done) => { story.onBegin = onBegin || null; story.done = done; story.yes = clock(); canvas.style.transition = 'none'; }); },
+    /** "Yes": resolves once the picture has gone and the page is all there is. The opening's clock starts two frames
+     *  on: the answer's own work on the page (AgeGate.astro) is done in the first, so none of its moments are skipped. */
+    open() {
+      canvas.style.transition = 'none';
+      return new Promise((done) => { story.done = done; requestAnimationFrame(() => requestAnimationFrame(() => { story.yes = clock(); })); });
+    },
     stop() { cancelAnimationFrame(raf); for (const [ev, fn] of heard) removeEventListener(ev, fn); try { renderer.dispose(); renderer.forceContextLoss(); } catch {} canvas.remove(); },
   };
 }
