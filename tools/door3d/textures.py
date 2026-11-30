@@ -128,11 +128,11 @@ def save(name, arr, q=88):
 # ---- a slab: 3.7 m x 13 m
 W, H = 768, 2704
 rgb, n, orm = concrete(W, H, W / 3.7, 11)
-save('slab-c.webp', rgb, 86); save('slab-n.webp', n, 92); save('slab-o.webp', orm, 84)
+save('slab-c.webp', rgb, 78); save('slab-n.webp', n, 80); save('slab-o.webp', orm, 78)
 # ---- the wall round the door, as a tile: 4.932 m x 5.2 m (four panels across, two up)
 T = 1024
 rgb, n, orm = concrete(T, 1080, T / 4.932, 37, tile=True, edges=False)
-save('wall-c.webp', rgb, 86); save('wall-n.webp', n, 92); save('wall-o.webp', orm, 84)
+save('wall-c.webp', rgb, 78); save('wall-n.webp', n, 80); save('wall-o.webp', orm, 78)
 
 # ---- the floor: wet stone, a tile 8 m square. R: how wet (pools), G: the joints between its slabs, B: fine grain;
 # and a second picture, the small ripples that break a reflection up, as two slopes (R, G)
@@ -147,16 +147,16 @@ xo = (xx + (row % 2) * sw / 2) % sw
 joint = np.clip(1 - np.minimum(np.minimum(xo, sw - xo), np.minimum(yy % sh, sh - (yy % sh))) / 1.6, 0, 1)
 joint = ndi.gaussian_filter(joint.astype(np.float32), 0.8, mode='wrap')
 grain = fbm(F, F, 1.2, 73) * 0.5 + 0.5
-save('floor-m.webp', np.dstack([wet, np.clip(joint * 1.4, 0, 1), np.clip(grain, 0, 1)]), 86)
+save('floor-m.webp', np.dstack([wet, np.clip(joint * 1.4, 0, 1), np.clip(grain, 0, 1)]), 78)
 rip = ndi.gaussian_filter(fbm(512, 512, 1.9, 75), 1.2, mode='wrap')
 gy, gx = np.gradient(rip)
 s = 1 / max(np.abs(gx).max(), np.abs(gy).max())
-save('floor-r.webp', np.dstack([gx * s * 0.5 + 0.5, gy * s * 0.5 + 0.5, np.full_like(gx, 0.5)]), 90)
+save('floor-r.webp', np.dstack([gx * s * 0.5 + 0.5, gy * s * 0.5 + 0.5, np.full_like(gx, 0.5)]), 85)
 
 # ---- soft drifting noise for fog and for the light in the air (tileable, one channel each: R broad, G finer, B streaks)
 a = fbm(512, 512, 3.2, 81); b = fbm(512, 512, 2.2, 82); c = fbm(512, 512, 2.6, 83, stretch=(1.0, 10.0))
 norm = lambda v: np.clip(v * 0.22 + 0.5, 0, 1)
-save('haze.webp', np.dstack([norm(a), norm(b), norm(c)]), 82)
+save('haze.webp', np.dstack([norm(a), norm(b), norm(c)]), 80)
 
 # ---- the club's glowing sign as a card of light (drawn by raster.mjs from the club's artwork): halved, for the page
 sign = Image.open(OUT + 'sign-on-black.png').convert('RGB').resize((256, 1194), Image.LANCZOS)

@@ -26,6 +26,7 @@ import { TEST as VTEST, chooser as vChooser, hideRules as vHide, show as showV }
 import fonts from '../data/fonts.json';
 import { LILY, WORDMARK, WORDMARK_BOX } from '../data/brand';
 import { logoLight, signGlow, flowerGlow } from '../data/art';
+import { FRAMES, posterUrl } from '../door3d/frames.js';
 
 interface Props {
   lang: Lang;
@@ -187,6 +188,31 @@ const preload = lang === 'ru'
         } catch (e) {}
       })(document.documentElement);
     </script>
+    {/* The 18+ door as a place (AgeGate.astro): the poster for this shape of window is asked for now, before anything
+        else the door shows (the dark one too, on a first visit: its light is struck); then what the scene needs, its
+        scripts and its pictures, alongside the page instead of after its scripts (their addresses are filled in by
+        the build: tools/build/assets.mjs). A returning visitor's door is marked (.d3-seen): its poster is simply there. */}
+    {!bare && gate && (
+      <script is:inline define:vars={{ d3frames: FRAMES.map((f) => [f.upTo === Infinity ? 99 : f.upTo, posterUrl(f.id, 'lit'), posterUrl(f.id, 'dark')]) }}>
+        var r = document.documentElement;
+        if (r.classList.contains('d3')) {
+          try { if (localStorage.getItem('hl-door-seen') && !/[?&]door=first\b/.test(location.search)) r.classList.add('d3-seen'); } catch (e) {}
+          var add = function (href, as, first) {
+            var l = document.createElement('link');
+            if (as) { l.rel = 'preload'; l.as = as; if (!first) l.crossOrigin = 'anonymous'; } else l.rel = 'modulepreload';
+            l.href = href;
+            l.setAttribute('fetchpriority', first ? 'high' : 'low');
+            document.head.appendChild(l);
+          };
+          var shape = innerWidth / Math.max(1, innerHeight), f = d3frames[d3frames.length - 1];
+          for (var i = 0; i < d3frames.length; i++) if (shape <= d3frames[i][0]) { f = d3frames[i]; break; }
+          if (!r.classList.contains('d3-seen') && !r.classList.contains('door-still')) add(f[2], 'image', true);
+          add(f[1], 'image', true);
+          var files = "__DOOR3D_FILES__";
+          if (Array.isArray(files)) files.forEach(function (u) { add(u, /\.js$/.test(u) ? '' : 'image', false); });
+        }
+      </script>
+    )}
     {schema && <script type="application/ld+json" set:html={JSON.stringify(schema)} />}
   </head>
   <body class:list={{ bare }} data-wa-hello={ui[lang].waHello} data-wa-context={waContext}>

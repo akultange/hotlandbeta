@@ -9,6 +9,8 @@
 //    however long the host keeps it. A stylesheet that names one is renamed to match (stylesheets are kept a year).
 // 3. Each page announces its scripts' own imports in its head (modulepreload), so the browser fetches GSAP alongside
 //    the page instead of after its first script.
+// 4. The 18+ door's scene (src/door3d): the addresses of its scripts and pictures go into the page's head
+//    ("__DOOR3D_FILES__" in Base.astro), which asks for them early where the door will be drawn in three dimensions.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -93,6 +95,31 @@ async function preloads(dist, pages) {
   }
 }
 
+/** 4. The door's scene: the chunk the gate's script loads (and that chunk's own imports) and the pictures it names. */
+async function doorFiles(dist, pages) {
+  const dir = path.join(dist, '_astro');
+  const names = await fs.readdir(dir);
+  const gateJs = names.find((f) => f.startsWith('AgeGate.astro_astro_type_script') && f.endsWith('.js'));
+  const sceneJs = gateJs && (await fs.readFile(path.join(dir, gateJs), 'utf8')).match(/import\(\s*["']\.\/(scene\.[\w-]+\.js)["']\s*\)/)?.[1];
+  if (!sceneJs) throw new Error('assets: the 18+ door\'s scene was not found in the gate\'s script');
+  const code = await fs.readFile(path.join(dir, sceneJs), 'utf8');
+  const chunks = [`/_astro/${sceneJs}`];
+  for (const m of code.matchAll(/(?:^|[;\s}])import\s*(?:[\w$*{}\s,]*?\s*from\s*)?["']\.\/([^"']+\.js)["']/g)) chunks.push(`/_astro/${m[1]}`);
+  // (the pictures it shares with the artists' column sit in the chunk the two share)
+  let named = code;
+  for (const c of chunks.slice(1)) named += await fs.readFile(path.join(dist, c), 'utf8');
+  const pictures = [...new Set(named.match(/\/_astro\/[\w.-]+\.webp/g) || [])].filter((u) => /\/(slab|wall|floor|haze|sign)-?[\w]*\.[\w-]+\.webp$/.test(u));
+  const list = JSON.stringify([...chunks, ...pictures]);
+  let n = 0;
+  for (const p of pages) {
+    const html = await fs.readFile(p, 'utf8');
+    if (!html.includes('"__DOOR3D_FILES__"')) continue;
+    await fs.writeFile(p, html.split('"__DOOR3D_FILES__"').join(list));
+    n++;
+  }
+  return { n, files: chunks.length + pictures.length };
+}
+
 /** 2. Fingerprints in the addresses of pictures and films. */
 async function fingerprints(dist, pages) {
   const known = new Map();
@@ -151,8 +178,9 @@ export default function assets() {
         const pages = await files(dist, ['.html']);
         const made = await copies(dist, publicDir, pages);
         await preloads(dist, pages);
+        const door = await doorFiles(dist, pages);
         const css = await fingerprints(dist, pages);
-        logger.info(`${made} smaller copies of pictures; fingerprints in picture addresses (${css} stylesheets renamed); script preloads`);
+        logger.info(`${made} smaller copies of pictures; fingerprints in picture addresses (${css} stylesheets renamed); script preloads; the door's ${door.files} files named in ${door.n} pages`);
       },
     },
   };

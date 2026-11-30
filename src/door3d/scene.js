@@ -1,9 +1,15 @@
-// The 18+ door as a place (see AgeGate.astro, which loads this only where a graphics card can draw it).
+// The 18+ door as a place (AgeGate.astro loads this where a graphics card can draw it).
 // Two concrete slabs thirteen metres tall set back in a wall, the club's sign burning in the joint between them, the
 // name across them in steel, the club's flower standing either side, haze, a wet floor.
-// First visit: we come out of a dark passage as the sign is struck and its light runs the joint, and walk up to the
-// door. A returning visitor finds it standing. "Yes": the slabs slide into the wall, the light floods out, someone
-// stands in it, we go in, the picture fills with that light and gives way to the page.
+// The visitor first sees a picture of all this: a poster (tools/door3d/posters.mjs renders them from this scene, one
+// per shape of window, ./frames.js; AgeGate.astro shows the right one at once, and the first time strikes the light on
+// it). The scene takes the poster's place unseen once it is ready: framed as the poster is shown, lit as it is, at the
+// same moment of its own time. Then it lives: the haze drifts, dust turns in the light, the bass is felt behind the
+// door, now and then someone passes behind the joint, the picture leans with the pointer.
+// "Yes" (open): the light surges in the joint, the slabs come loose and slide into the wall, and the club is behind
+// them: the page itself, which is drawn behind this canvas and shows through the doorway (the doorway is a hole in the
+// picture). At first it is hidden by the light pouring out; the light clears from the middle as we go in, and we go
+// through. About a second and a quarter.
 // The pictures in ./assets are made by tools/door3d (textures.py: the concrete, the floor, the haze; raster.mjs: the
 // club's sign from its own artwork).
 import * as THREE from 'three';
@@ -15,6 +21,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { LOGO, FLOWER } from '../data/wordmark';
+import { frameFor } from './frames.js';
 import slabC from './assets/slab-c.webp?url';
 import slabN from './assets/slab-n.webp?url';
 import slabO from './assets/slab-o.webp?url';
@@ -32,24 +39,29 @@ const LAND_Z = 1.9;                              // where the threshold's one st
 const K = 3.36 / LOGO.landWidth;                 // metres per unit of the logo's outlines: LAND is 3.36 m long
 const CAP = 705 * K;                             // a capital's height
 const U = CAP / 47.4;                            // one unit of the club's logo artwork (a capital is 47.4 of them)
-const INSIDE = -2.4;                             // how far behind the door's face the light inside stands
+const INSIDE = -2.4;                             // how far behind the door's face the doorway's light (and the page) stands
+const THROUGH = -0.6;                            // where going in ends: inside the doorway, the page filling the view
 const RED = new THREE.Color(1.0, 0.07, 0.11);
+// The scene's own clock starts here when it comes alive: the posters are drawn at this moment of it, so its first
+// frame is theirs (the haze, the dust where they were).
+const POSTER_T = 12;
 
 const canvas = document.getElementById('d3-scene'), gate = canvas.parentElement;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
-const easeOut3 = (t) => 1 - Math.pow(1 - clamp(t), 3);
 const easeIn = (t, p = 2.4) => Math.pow(clamp(t), p);
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
 const small = Math.min(innerWidth, innerHeight) < 600;
-// (for looking at it in a browser without a graphics card: ?msaa=0&refl=512 make each frame cheaper)
 const Q = new URLSearchParams(location.search);
+// ?d3poster=lit|dark: one still frame of the door, kept on the canvas to be read back (tools/door3d/posters.mjs)
+const POSTER = Q.get('d3poster');
+// (for looking at it in a browser without a graphics card: ?msaa=0&refl=512 make each frame cheaper)
 const MSAA = Q.has('msaa') ? +Q.get('msaa') : small ? 2 : 4, REFL = Q.has('refl') ? +Q.get('refl') : small ? 512 : 1024;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('msaa') });
+// (alpha: where the picture is clear, the page behind the canvas shows: the doorway, once the door is open)
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('msaa') || !!POSTER });
 renderer.setPixelRatio(Q.has('dpr') ? +Q.get('dpr') : Math.min(devicePixelRatio || 1, small ? 1.75 : 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -60,6 +72,10 @@ const scene = new THREE.Scene();
 scene.background = FOGC.clone();
 scene.fog = new THREE.FogExp2(FOGC.getHex(), 0.019);
 const camera = new THREE.PerspectiveCamera(34, 1, 0.3, 190);
+
+// Light added to the picture adds colour only. The picture's alpha says where the page shows through, and light in
+// the air in front of the doorway must not cover the page: it lies over it.
+const ADD = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false };
 
 // ---------- pictures ----------
 const loader = new THREE.TextureLoader();
@@ -103,9 +119,10 @@ function upright(geo, k) {
   for (let i = 0; i < nm.count; i++) if (!(Math.hypot(nm.getX(i), nm.getY(i), nm.getZ(i)) > 0.5)) nm.setXYZ(i, 0, 0, 1);
   return geo;
 }
+const QUAD_VS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
 // ---------- the look of the light in the joint, shared by everything that shows it ----------
-const LIGHT = { power: { value: 0 }, glow: { value: 0 }, extent: { value: 0 }, shade: { value: 0 }, open: { value: 0 }, time: { value: 0 }, gap: { value: GAP }, foot: { value: 0.33 } };
+const LIGHT = { power: { value: 0 }, glow: { value: 0 }, extent: { value: 1 }, shade: { value: 0 }, open: { value: 0 }, time: { value: 0 }, gap: { value: GAP }, foot: { value: 0.33 } };
 const SQ = 'float sq(float v) { return v * v; }';
 const PROFILE = /* glsl */`
   ${SQ}
@@ -138,6 +155,7 @@ async function build() {
   glow(0xa9c2ff, 9, [-9, 9, 6], 2.6);
   glow(0xff1f33, 5, [0, 1, -7], 1.5);
   const env = pm.fromScene(envScene, 0.04).texture;
+  pm.dispose();
 
   // ---- concrete, steel, black stone
   const concrete = (map, normalMap, orm, ns = 1.7) => new THREE.MeshStandardMaterial({ map, normalMap, aoMap: orm, roughnessMap: orm, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(ns, ns), color: 0xffffff, envMap: env, envMapIntensity: 0.2 });
@@ -168,7 +186,7 @@ async function build() {
     const R = side === 'R';
     const card = new THREE.Mesh(new THREE.PlaneGeometry(GLOW_W, SLAB_H), new THREE.ShaderMaterial({
       uniforms: { uPower: LIGHT.glow, uExtent: LIGHT.extent, uShade: LIGHT.shade, uFoot: LIGHT.foot, uMap: { value: sc } },
-      vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      vertexShader: QUAD_VS,
       fragmentShader: /* glsl */`
         uniform float uPower, uExtent, uShade; uniform sampler2D uMap; varying vec2 vUv;
         ${PROFILE}
@@ -179,7 +197,7 @@ async function build() {
           float grain = texture2D(uMap, vec2(1.0 - d / ${SLAB_W.toFixed(2)}, ${R ? '1.0 - y' : 'y'})).r;
           gl_FragColor = vec4(vec3(1.0, 0.04, 0.075) * g * j * (0.35 + 1.5 * grain) * uPower, 1.0);
         }`,
-      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      ...ADD, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }));
     card.position.set((R ? 1 : -1) * GLOW_W / 2, SLAB_H / 2, 0.004);
     card.renderOrder = 1;
@@ -222,14 +240,10 @@ async function build() {
     return g;
   });
 
-  // ---- the passage we come out of (first visit only): its two sides and its head, black against the scene
-  const black = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
-  const passage = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), black); scene.add(m); return m; });
-
-  // ---- the light in the joint. Closed: a sheet in the gap itself. Behind the door: a wall of light the slabs uncover.
+  // ---- the light in the joint: a sheet in the gap itself while the door is shut
   const slit = new THREE.Mesh(new THREE.PlaneGeometry(1, SLAB_H), new THREE.ShaderMaterial({
     uniforms: { uPower: LIGHT.power, uExtent: LIGHT.extent, uShade: LIGHT.shade, uFoot: LIGHT.foot, uFade: { value: 1 } },
-    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    vertexShader: QUAD_VS,
     fragmentShader: /* glsl */`
       uniform float uPower, uExtent, uShade, uFade; varying vec2 vUv;
       ${PROFILE}
@@ -243,67 +257,65 @@ async function build() {
   slit.position.set(0, SLAB_H / 2, -0.05);
   slit.renderOrder = 2;
   scene.add(slit);
-  const inside = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.ShaderMaterial({
-    uniforms: { uPower: { value: 0 }, uOpen: LIGHT.open, uTime: LIGHT.time, uHaze: { value: hz } },
-    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+
+  // ---- behind the door: the doorway is a hole in the picture, and the page shows through it. Until the light in it
+  // clears (uClear: from the middle, at eye height, outwards, its edge as ragged as smoke and burning hotter as it
+  // thins) it is filled with the light inside, as if through heavy curtains. (Colour times cover, with the cover as
+  // the picture's alpha: the picture is composed over the page that way.)
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.ShaderMaterial({
+    uniforms: { uPower: { value: 1 }, uClear: { value: 0 }, uOpen: LIGHT.open, uTime: LIGHT.time, uHaze: { value: hz } },
+    vertexShader: QUAD_VS,
     fragmentShader: /* glsl */`
-      uniform float uPower, uOpen, uTime; uniform sampler2D uHaze; varying vec2 vUv;
+      uniform float uPower, uClear, uOpen, uTime; uniform sampler2D uHaze; varying vec2 vUv;
       ${SQ}
       void main() {
         float x = (vUv.x - 0.5) * 16.0, y = vUv.y * 16.0;
-        float across = exp(-sq(x / 2.6));
-        float up = exp(-sq((y - 2.6) / 5.2));
-        float folds = texture2D(uHaze, vec2(x * 0.11 + 0.3, y * 0.012 + uTime * 0.004)).b;      // as if through heavy curtains
-        float smoke = texture2D(uHaze, vec2(x * 0.05 - uTime * 0.01, y * 0.06 + uTime * 0.006)).r;
-        float heat = clamp(across * up * (0.55 + 0.6 * folds) * (0.7 + 0.5 * smoke), 0.0, 1.0);
-        vec3 col = mix(vec3(0.62, 0.015, 0.05), vec3(1.0, 0.09, 0.12), smoothstep(0.0, 0.5, heat));
-        col = mix(col, vec3(1.0, 0.46, 0.3), smoothstep(0.5, 1.0, heat)) * (0.55 + 1.9 * heat * heat);
-        gl_FragColor = vec4(col * uPower, 1.0);
+        float drift = uTime * 0.004 + uOpen * 0.08;                       // (stirred as the door opens)
+        float folds = texture2D(uHaze, vec2(x * 0.11 + 0.3, y * 0.012 + drift)).b;
+        float smoke = texture2D(uHaze, vec2(x * 0.05 - uTime * 0.01 - drift, y * 0.06 + uTime * 0.006)).r;
+        float across = exp(-sq(x / 2.0));
+        float up = exp(-sq((y - 2.8) / 5.0));
+        // the source: a blade of white-hot light deep inside, where the joint was, widening as the door opens
+        float blade = exp(-sq(x / (0.22 + 0.8 * uOpen))) * exp(-sq((y - 3.2) / 5.5));
+        float heat = clamp(across * up * (0.45 + 0.7 * folds) * (0.7 + 0.5 * smoke) + 0.5 * blade, 0.0, 1.15);
+        vec3 col = mix(vec3(0.4, 0.01, 0.035), vec3(1.0, 0.07, 0.11), smoothstep(0.0, 0.55, heat));
+        col = mix(col, vec3(1.0, 0.42, 0.34), smoothstep(0.7, 1.15, heat)) * (0.45 + 1.8 * heat * heat);
+        float r = length(vec2(x / 2.2, (y - 1.55) / 2.4)) + (smoke - 0.5) * 0.55 + (folds - 0.5) * 0.35;
+        float R = uClear * 3.9 - 0.6;
+        float cover = smoothstep(R - 0.4, R + 0.18, r);
+        col *= 1.0 + 6.0 * cover * (1.0 - cover) * step(0.0005, uClear);
+        gl_FragColor = vec4(col * uPower * cover, cover);
       }`,
     toneMapped: false, fog: false,
   }));
-  inside.position.set(0, 8, INSIDE);
-  scene.add(inside);
+  hole.position.set(0, 8, INSIDE);
+  scene.add(hole);
 
   // the club's sign itself, its own artwork, as a card of light lying on the concrete where the name is (the steel
   // letters stand in front of it)
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(127.8 * U, 596.58 * U), new THREE.MeshBasicMaterial({ map: sg, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(127.8 * U, 596.58 * U), new THREE.MeshBasicMaterial({ map: sg, ...ADD, toneMapped: false, fog: false }));
   sign.position.set((127.8 / 2 - 58.85) * U, 0, 0.022);
   sign.renderOrder = 5;
   scene.add(sign);
 
-  // ---- whoever waits inside, against the light, and her shadow thrown out across the landing towards us
-  const fig = document.createElement('canvas');
-  fig.width = 384; fig.height = 960;
-  drawFigure(fig.getContext('2d'));
-  const figTex = new THREE.CanvasTexture(fig);
-  figTex.anisotropy = 8;
-  const FIG_H = 1.8, FIG_W = FIG_H * 0.4, FIG_Z = -1.25;
-  const figure = new THREE.Mesh(new THREE.PlaneGeometry(FIG_W, FIG_H), new THREE.MeshBasicMaterial({ map: figTex, transparent: true, color: 0x000000, depthWrite: false, fog: false, toneMapped: false }));
-  figure.position.set(0, FIG_H / 2, FIG_Z);
-  figure.renderOrder = 6;
-  figure.visible = false;
-  scene.add(figure);
-  const SH_L = LAND_Z - FIG_Z - 0.05, SH_W = FIG_W * 2.6;
-  const shGeo = new THREE.PlaneGeometry(SH_W, SH_L);
-  shGeo.rotateX(-Math.PI / 2);                              // lying down: its far edge (v = 1) towards the door
-  const shadow = new THREE.Mesh(shGeo, new THREE.ShaderMaterial({
-    uniforms: { uMap: { value: figTex }, uOn: { value: 0 } },
-    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  // ---- the light answering "yes": a flash drawn across the door at the sign, as a lens draws a bright point
+  const streak = new THREE.Mesh(new THREE.PlaneGeometry(26, 1.4), new THREE.ShaderMaterial({
+    uniforms: { uOn: { value: 0 } },
+    vertexShader: QUAD_VS,
     fragmentShader: /* glsl */`
-      uniform sampler2D uMap; uniform float uOn; varying vec2 vUv;
+      uniform float uOn; varying vec2 vUv;
       void main() {
-        float along = 1.0 - vUv.y;                           // 0 at her feet, 1 at the landing's edge
-        float u = (vUv.x - 0.5) * 2.6 / mix(1.0, 2.6, along) + 0.5;   // the shadow spreads as it runs
-        if (u < 0.0 || u > 1.0) discard;
-        float a = texture2D(uMap, vec2(u, along)).a * (1.0 - along * along) * 0.82 * uOn;
-        gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+        float x = abs(vUv.x - 0.5) * 2.0, y = abs(vUv.y - 0.5) * 2.0;
+        float thin = exp(-y * y * 420.0), soft = exp(-y * y * 12.0);
+        float a = (exp(-x * 3.4) * (thin + 0.07 * soft) + exp(-x * 16.0) * soft * 0.35) * uOn;
+        vec3 col = mix(vec3(1.0, 0.07, 0.11), vec3(1.0, 0.72, 0.66), exp(-x * 7.0) * thin);
+        gl_FragColor = vec4(col * a * 1.5, 1.0);
       }`,
-    transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    ...ADD, toneMapped: false, fog: false,
   }));
-  shadow.position.set(0, 0.008, FIG_Z + SH_L / 2);
-  shadow.renderOrder = 1;
-  scene.add(shadow);
+  streak.renderOrder = 8;
+  streak.visible = false;
+  scene.add(streak);
 
   // ---- the light in the air: sheets fanning out of the joint through the haze, each from its own slab's edge
   const fanN = small ? 22 : 34, fanL = 15;
@@ -323,7 +335,7 @@ async function build() {
   fanGeo.setIndex(fidx);
   fanGeo.computeVertexNormals();
   const fan = new THREE.Mesh(fanGeo, new THREE.ShaderMaterial({
-    uniforms: { uPower: LIGHT.power, uExtent: LIGHT.extent, uShade: LIGHT.shade, uOpen: LIGHT.open, uTime: LIGHT.time, uGap: LIGHT.gap, uFoot: LIGHT.foot, uHaze: { value: hz } },
+    uniforms: { uPower: LIGHT.power, uExtent: LIGHT.extent, uShade: LIGHT.shade, uOpen: LIGHT.open, uTime: LIGHT.time, uGap: LIGHT.gap, uFoot: LIGHT.foot, uHaze: { value: hz }, uNear: { value: 1 } },
     vertexShader: /* glsl */`
       attribute float seed, side; uniform float uGap; varying vec2 vUv; varying float vSeed; varying vec3 vView, vNrm;
       void main() {
@@ -334,7 +346,7 @@ async function build() {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
-      uniform float uPower, uExtent, uShade, uOpen, uTime; uniform sampler2D uHaze; varying vec2 vUv; varying float vSeed; varying vec3 vView, vNrm;
+      uniform float uPower, uExtent, uShade, uOpen, uTime, uNear; uniform sampler2D uHaze; varying vec2 vUv; varying float vSeed; varying vec3 vView, vNrm;
       ${PROFILE}
       void main() {
         float along = vUv.x, y = vUv.y;
@@ -348,14 +360,15 @@ async function build() {
         float facing = abs(dot(normalize(vNrm), normalize(vView)));
         float a = fall * prof * (0.35 + 1.25 * haze) * (0.7 + 0.6 * bands) * lit * smoothstep(0.015, 0.4, facing);
         vec3 col = mix(vec3(1.0, 0.05, 0.09), vec3(1.0, 0.3, 0.22), clamp(fall * prof * 0.9 + uOpen * 0.3, 0.0, 1.0));
-        gl_FragColor = vec4(col * a * uPower * (0.006 + 0.016 * uOpen), 1.0);
+        gl_FragColor = vec4(col * a * uPower * (0.006 + 0.028 * uOpen) * uNear, 1.0);
       }`,
-    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false,
+    ...ADD, side: THREE.DoubleSide, toneMapped: false, fog: false,
   }));
   fan.renderOrder = 4;
   scene.add(fan);
 
-  // ---- haze: sheets of slow mist between us and the door, lit cool by the lamp and red by the joint
+  // ---- haze: sheets of slow mist between us and the door, lit cool by the lamp and red by the joint (thinning out
+  // close by, so that going in we pass through it rather than through its sheets)
   const hazeMat = new THREE.ShaderMaterial({
     uniforms: { uTime: LIGHT.time, uPower: LIGHT.power, uOpen: LIGHT.open, uHaze: { value: hz }, uKey: { value: 0 } },
     vertexShader: /* glsl */`varying vec3 vW; varying vec2 vUv; void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -372,11 +385,12 @@ async function build() {
         float off = abs(r.x * d.y - r.y * d.x), t = dot(r, d);
         float beam = exp(-sq(off / 4.2)) * smoothstep(0.0, 6.0, t) * exp(-max(vW.z, 0.0) * 0.08);
         float red = exp(-abs(vW.x) / (2.0 + vW.z * 0.2 + uOpen * 6.0)) * exp(-max(vW.z - 0.5, 0.0) * 0.12) * (0.35 + 0.65 * exp(-sq((vW.y - 4.0) / 6.0)));
-        vec3 col = vec3(0.48, 0.58, 0.82) * beam * uKey * 0.013 + vec3(1.0, 0.05, 0.09) * red * uPower * (0.008 + 0.03 * uOpen);
+        vec3 col = vec3(0.48, 0.58, 0.82) * beam * uKey * 0.013 + vec3(1.0, 0.05, 0.09) * red * uPower * (0.008 + 0.035 * uOpen);
         float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x) * smoothstep(0.0, 0.1, vUv.y) * smoothstep(1.0, 0.8, vUv.y);
-        gl_FragColor = vec4(col * dens * edge, 1.0);
+        float near = smoothstep(0.6, 4.0, distance(cameraPosition, vW));
+        gl_FragColor = vec4(col * dens * edge * near, 1.0);
       }`,
-    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false,
+    ...ADD, toneMapped: false, fog: false,
   });
   for (const z of [1.4, 3.8, 6.4, 9.2]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(70, 26), hazeMat); m.position.set(0, 11, z); m.renderOrder = 3; scene.add(m); }
 
@@ -396,7 +410,7 @@ async function build() {
       vertexShader: /* glsl */`
         attribute vec4 seed; uniform float uTime, uPower, uOpen, uFall, uPx, uKey; varying float vA; varying vec3 vCol;
         ${SQ}
-      void main() {
+        void main() {
           vec3 p = position; float life = 1.0;
           ${falling ? /* glsl */`
             float t = uFall - seed.x * 1.4;                             // each grain lets go in its own moment
@@ -421,7 +435,7 @@ async function build() {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */`varying float vA; varying vec3 vCol; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.2, r); gl_FragColor = vec4(vCol * a * vA, 1.0); }`,
-      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false,
+      ...ADD, toneMapped: false, fog: false,
     }));
     m.frustumCulled = false; m.renderOrder = 7;
     scene.add(m);
@@ -431,7 +445,7 @@ async function build() {
   const grit = motes(small ? 300 : 620, true);
 
   // ---- the floor: wet stone. It shows the scene upside down, broken by its ripples and its joints, and takes the
-  // joint's red on its own surface as well
+  // joint's red on its own surface as well (where it mirrors the doorway once the page shows there, a faint warmth)
   const floor = new Reflector(new THREE.PlaneGeometry(170, 110), {
     textureWidth: REFL, textureHeight: REFL, clipBias: 0.003,
     shader: {
@@ -448,9 +462,9 @@ async function build() {
           float wet = smoothstep(0.1, 0.55, m.r);
           vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;
           vec4 uv = vUv; uv.xy += rip * mix(0.045, 0.012, wet) * uv.w;
-          vec3 refl = texture2DProj(tDiffuse, uv).rgb;
+          vec4 seen = texture2DProj(tDiffuse, uv);
           vec4 uv2 = vUv; uv2.xy += rip.yx * mix(0.08, 0.018, wet) * uv2.w;
-          refl = mix(refl, texture2DProj(tDiffuse, uv2).rgb, 0.4);
+          vec3 refl = mix(seen.rgb, texture2DProj(tDiffuse, uv2).rgb, 0.4) + (1.0 - clamp(seen.a, 0.0, 1.0)) * vec3(0.05, 0.012, 0.016);
           float fres = pow(1.0 - clamp(V.y, 0.0, 1.0), 2.4);
           float mirror = mix(0.07, 0.92, fres) * mix(0.32, 1.0, wet) * (1.0 - 0.7 * m.g);
           // the stone's own surface: nearly black, the joint's red lying on it and fading with distance from the door
@@ -484,45 +498,11 @@ async function build() {
   spill.position.set(0, 1.4, 4.2);
   scene.add(spill);
 
-  return { door, names, slit, inside, sign, figure, shadow, fan, hazeMat, dust, grit, floor, key, hemi, reds, spill, steel, stone, flowers, passage };
-}
-
-/** Whoever waits inside, seen against the light: a woman standing, one hand on her hip. A drawn shape, nobody's likeness. */
-function drawFigure(c) {
-  c.clearRect(0, 0, 384, 960);
-  c.fillStyle = c.strokeStyle = '#fff';
-  c.lineCap = c.lineJoin = 'round';
-  const limb = (pts) => { for (let i = 0; i < pts.length - 1; i++) { const [x0, y0, w0] = pts[i], [x1, y1, w1] = pts[i + 1]; const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3); for (let k = 0; k <= n; k++) { const t = k / n; c.beginPath(); c.arc(mix(x0, x1, t), mix(y0, y1, t), mix(w0, w1, t) / 2, 0, 6.3); c.fill(); } } };
-  // hair, falling behind the shoulders
-  c.beginPath(); c.moveTo(196, 34); c.bezierCurveTo(240, 34, 250, 84, 246, 130); c.bezierCurveTo(244, 176, 256, 214, 250, 250); c.bezierCurveTo(224, 262, 168, 262, 142, 250); c.bezierCurveTo(136, 214, 148, 176, 146, 130); c.bezierCurveTo(142, 84, 152, 34, 196, 34); c.fill();
-  // head and neck
-  c.beginPath(); c.ellipse(196, 96, 33, 43, 0, 0, 6.3); c.fill();
-  limb([[196, 130, 25], [196, 172, 27]]);
-  // shoulders, bust, waist, hips, and a short dress to mid-thigh
-  c.beginPath();
-  c.moveTo(138, 184); c.bezierCurveTo(160, 168, 232, 168, 254, 184);
-  c.bezierCurveTo(262, 232, 246, 268, 232, 322);                              // right side down to the waist
-  c.bezierCurveTo(240, 362, 258, 392, 256, 430);                              // hip
-  c.bezierCurveTo(256, 470, 252, 500, 248, 528);                              // down to the hem
-  c.lineTo(142, 528);
-  c.bezierCurveTo(136, 500, 132, 470, 134, 430);
-  c.bezierCurveTo(134, 392, 152, 362, 160, 322);
-  c.bezierCurveTo(146, 268, 130, 232, 138, 184);
-  c.fill();
-  // the standing leg (ours left), straight; the other set a little forward and across it
-  limb([[170, 520, 50], [172, 610, 42], [174, 676, 34], [176, 730, 37], [178, 800, 27], [180, 868, 19], [180, 900, 17]]);
-  limb([[222, 520, 50], [216, 610, 42], [208, 676, 34], [204, 730, 37], [200, 800, 27], [197, 868, 19], [196, 900, 17]]);
-  // shoes: the foot dropping to its toe, and a heel behind it
-  const shoe = (x, t) => { c.beginPath(); c.moveTo(x - 10, 892); c.lineTo(x + 10, 892); c.lineTo(x + 9 + t, 934); c.lineTo(x - 5 + t, 946); c.lineTo(x - 13 + t, 934); c.closePath(); c.fill(); };
-  shoe(180, -3); shoe(196, 3);
-  // her right arm (ours left): elbow out, hand on the hip
-  limb([[144, 190, 27], [112, 262, 23], [96, 318, 21]]);
-  limb([[96, 318, 21], [120, 368, 18], [146, 396, 16]]);
-  // her left arm, hanging a little away from the body
-  limb([[248, 190, 27], [266, 262, 23], [272, 330, 20], [270, 400, 16], [266, 446, 15]]);
+  return { door, names, slit, hole, sign, streak, fan, hazeMat, dust, grit, floor, key, hemi, reds, spill, steel, stone, flowers };
 }
 
 // ---------- post: bloom, then the film's own look (edges falling off, grain, a breath of colour fringing) ----------
+// Every pass keeps the picture's alpha (where the page shows through) as it is.
 function post(w, h) {
   const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: MSAA });
   const composer = new EffectComposer(renderer, rt);
@@ -530,33 +510,46 @@ function post(w, h) {
   // one invalid or boundless value anywhere in the picture and the bloom spreads it into a black block: stop it here
   composer.addPass(new ShaderPass({
     uniforms: { tDiffuse: { value: null } },
-    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    vertexShader: QUAD_VS,
     fragmentShader: /* glsl */`
       uniform sampler2D tDiffuse; varying vec2 vUv;
-      float ok(float v) { return (v >= 0.0 && v <= 48.0) ? v : (v > 48.0 ? 48.0 : 0.0); }
-      void main() { vec3 c = texture2D(tDiffuse, vUv).rgb; gl_FragColor = vec4(ok(c.r), ok(c.g), ok(c.b), 1.0); }`,
+      float ok(float v, float hi) { return (v >= 0.0 && v <= hi) ? v : (v > hi ? hi : 0.0); }
+      void main() { vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = vec4(ok(c.r, 48.0), ok(c.g, 48.0), ok(c.b, 48.0), ok(c.a, 1.0)); }`,
   }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.4, 1.0);
+  // (its glow is added to the colour as three.js adds it, and leaves the alpha alone)
+  Object.assign(bloom.blendMaterial, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  bloom.blendMaterial.needsUpdate = true;
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  // uCrop: the part of the poster's frame this window shows (see resize), so the film's look sits on the picture as
+  // it does on the poster. uBlur: going in fast, the picture streams out from the middle.
   const film = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFlash: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.04 }, uVig: { value: 1 } },
-    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0 }, uVig: { value: 1 }, uBlur: { value: 0 }, uCrop: { value: new THREE.Vector4(0, 0, 1, 1) } },
+    vertexShader: QUAD_VS,
     fragmentShader: /* glsl */`
-      uniform sampler2D tDiffuse; uniform float uTime, uFlash, uAspect, uGrain, uVig; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform float uTime, uAspect, uGrain, uVig, uBlur; uniform vec4 uCrop; varying vec2 vUv;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main() {
-        vec2 c = vUv - 0.5; float r2 = dot(c, c);
-        vec2 off = c * r2 * 0.006;
-        vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+        vec2 c = uCrop.xy + vUv * uCrop.zw - 0.5; float r2 = dot(c, c);
+        vec4 here = texture2D(tDiffuse, vUv);
+        vec3 col; float a = here.a;
+        if (uBlur > 0.0005) {
+          vec4 acc = vec4(0.0);
+          for (int i = 0; i < 12; i++) acc += texture2D(tDiffuse, 0.5 + (vUv - 0.5) * (1.0 - uBlur * float(i) / 11.0));
+          acc /= 12.0; col = acc.rgb; a = acc.a;
+        } else {
+          vec2 off = c * r2 * 0.006 / uCrop.zw;
+          col = vec3(texture2D(tDiffuse, vUv + off).r, here.g, texture2D(tDiffuse, vUv - off).b);
+        }
         col = col * col * (3.0 - 2.0 * col) * 0.55 + col * 0.45;                  // a little more contrast in the middle
         vec2 v = c * vec2(min(uAspect, 1.0) * 0.5 + 0.5, 1.0);
-        col *= mix(1.0, smoothstep(0.95, 0.25, length(v) * 1.15), 0.7 * uVig);
+        float vig = mix(1.0, smoothstep(0.95, 0.25, length(v) * 1.15), 0.7 * uVig);
+        col *= vig;
+        a = 1.0 - (1.0 - a) * vig;                       // (the page seen through the doorway darkens with the picture)
         float g = hash(vUv * vec2(1920.0, 1080.0) + fract(uTime * 7.0) * 100.0) - 0.5;
         col += g * uGrain * (0.35 + 0.9 * (1.0 - dot(col, vec3(0.33))));
-        // going in: the picture fills with the light itself, hottest ahead of us
-        col = mix(col, mix(vec3(0.46, 0.015, 0.05), vec3(0.98, 0.2, 0.17), exp(-dot(v, v) * 5.0)), uFlash);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(max(col, 0.0), a);
       }`,
   });
   composer.addPass(film);
@@ -570,14 +563,12 @@ const EYE = 1.15;
 function views(aspect) {
   const land = smooth(0.75, 1.35, aspect);                     // 0: a phone held upright; 1: a wide window
   const fov = mix(44, 34, land);
-  const Wf = mix(8.9, 14.4, land);                             // how wide a piece of the wall the settled view shows
+  const Wf = mix(8.9, 14.4, land);                             // how wide a piece of the wall the view shows
   const Hf = Math.max(mix(8.5, 7.8, land), Wf / aspect);
   const hero = { yb: -mix(0.3, 0.235, land) * Hf, yt: 0 };
   hero.yt = hero.yb + Hf;
-  const He = Math.max(Hf * mix(1.3, 2.1, land), 16.5);         // first sight: the whole door and the wall round it
-  const far = { yb: -0.2 * He, yt: 0.8 * He };
   const nameY = clamp(hero.yb + mix(0.665, 0.72, land) * Hf, 3.6, 7.4);
-  return { land, fov, hero, far, nameY };
+  return { land, fov, hero, nameY };
 }
 function stand(yb, yt, fov) {
   const f = THREE.MathUtils.degToRad(fov);
@@ -588,7 +579,7 @@ function stand(yb, yt, fov) {
 }
 
 // ---------- the story, as functions of time ----------
-const story = { t0: 0, yes: -1, quick: false, onCover: null, done: null };
+const story = { t0: 0, yes: -1, onBegin: null, done: null };
 const view = { par: new THREE.Vector2(), aim: new THREE.Vector2(), v: null, footY: 0 };
 /** the shadow of someone passing behind the gap: now and then, for a third of a second */
 const passing = (t) => { let s = 0; for (let k = Math.floor(t / 1.9) - 1; k <= Math.floor(t / 1.9) + 1; k++) { const at = k * 1.9 + hash(k * 3.1) * 1.2, d = (t - at) / (0.26 + hash(k * 5.3) * 0.2); if (d > 0 && d < 1) s = Math.max(s, Math.sin(d * Math.PI) ** 2 * (0.55 + 0.45 * hash(k * 7.7))); } return s; };
@@ -597,112 +588,124 @@ const bass = (t) => { const b = t / 0.4688, f = b - Math.floor(b), n = Math.floo
 
 let parts, fx;
 
-/** Everything whose place depends on the window's shape: the name's height on the door, the flowers, the passage. */
+/** Everything whose place depends on the picture's shape: the name's height on the door, the flowers. */
 function layout() {
   const v = view.v = views(camera.aspect);
   const footY = view.footY = v.nameY - CAP / 2;
   LIGHT.foot.value = footY / SLAB_H;
-  const { names, sign, reds, key, flowers, passage } = parts;
+  const { names, sign, reds, key, flowers, streak } = parts;
   for (const n of names) n.position.y = footY - 5 * K;
   sign.position.y = footY + (304.5 - 596.58 / 2) * U;
+  streak.position.set(0, footY, 0.45);
   [footY - 1.7, footY + 0.25, footY + 2.1].forEach((y, i) => reds[i].position.set(0, y, 0.55));
   key.target.position.set(0.4, footY + 0.9, 0);
-  // the flowers stand as far out as the settled view allows
+  // the flowers stand as far out as the view allows
   const h = stand(v.hero.yb, v.hero.yt, v.fov), half = Math.tan(THREE.MathUtils.degToRad(v.fov) / 2) * camera.aspect;
   const fz = 2.9, fxm = Math.min(4.9, (h.d - fz) * half - 1.15);
   for (const f of flowers) f.position.set(f.userData.side * fxm, 0, fz);
-  // the passage: a doorway a few metres in front of where we first stand, just inside the picture's edges
-  const e = stand(v.far.yb, v.far.yt, v.fov), pz = e.d - 5.2, pw = 4 * half * 0.78, ph = EYE + 4 * Math.tan(Math.atan((v.far.yt - EYE) / e.d)) * 0.8;
-  passage[0].scale.set(30, 80, 2.4); passage[0].position.set(-pw - 15, 30, pz);
-  passage[1].scale.set(30, 80, 2.4); passage[1].position.set(pw + 15, 30, pz);
-  passage[2].scale.set(2 * pw + 2, 80, 2.4); passage[2].position.set(0, ph + 40, pz);
 }
 
+/** The opening, second by second from "yes". */
+const T = {
+  begin: 0.06,        // the page begins behind the door (it will show through the doorway)
+  part: [0.14, 0.68], // the slabs, once loose (0.05 to 0.12), slide into the wall: start, length
+  go: [0.18, 0.92],   // we go in: start, length
+  clear: [0.34, 0.62], // the light in the doorway clears from the middle: start, length
+  fade: [1.0, 1.2],   // the last of the picture (the light in the air) goes
+};
+
 function update(t) {
-  const a = t - story.t0;                                           // since the door arrived
-  const q = story.quick;
-  const o = story.yes < 0 ? -1 : (t - story.yes) * (q ? 1.8 : 1);   // since "yes" (a returning visitor's goes faster)
-  const A = q ? a * 2.4 + 0.22 : a;                                 // the arrival's own clock (a returning visitor's is short)
-  // the sign is struck: it catches, falters once and holds, and its light runs the joint's length
-  const strike = A < 0.3 ? 0 : A < 0.38 ? 0.95 : A < 0.47 ? 0.22 : A < 0.55 ? 1.0 : A < 0.63 ? 0.5 : 1;
-  const settle = smooth(0.3, 2.6, A);
-  const open = o < 0 ? 0 : easeInOut(clamp((o - 0.42) / 2.05));
-  const surge = o < 0 ? 0 : smooth(0.14, 0.42, o);
-  const hush = o < 0 ? 0 : smooth(0, 0.07, o) * (1 - smooth(0.1, 0.24, o));     // a held breath before it moves
+  const L = t - POSTER_T;                                           // since the scene came alive
+  const o = story.yes < 0 ? -1 : t - story.yes;                     // since "yes"
+  // what a poster leaves out comes in slowly once the scene has taken its place: grain, the bass, people passing
+  const live = POSTER ? 0 : smooth(0, 2.5, L);
+  const keyOn = POSTER === 'dark' ? 0 : 1;
+  const opening = o >= 0;
+  const surge = opening ? smooth(0, 0.09, o) * (1 - smooth(0.25, 0.8, o)) : 0;          // the light answers
+  const jolt = opening ? smooth(0.05, 0.12, o) : 0;                                      // the slabs come loose
+  const open = opening ? 0.012 * jolt + 0.988 * easeInOut(clamp((o - T.part[0]) / T.part[1])) : 0;
+  const go = opening ? clamp((o - T.go[0]) / T.go[1]) : 0;
+  const rush = easeIn(go, 2.6);
+  const clear = opening ? easeInOut(clamp((o - T.clear[0]) / T.clear[1])) : 0;
   LIGHT.time.value = t;
-  LIGHT.extent.value = easeOut3((A - 0.3) / 1.5);
-  LIGHT.shade.value = o < 0 ? passing(t) * smooth(2.4, 3.6, a) : 0;
+  LIGHT.shade.value = opening ? 0 : passing(t) * smooth(2.4, 3.6, L) * live;
   LIGHT.open.value = open;
   const gap = GAP + open * 2 * TRAVEL;
   LIGHT.gap.value = gap;
-  const power = LIGHT.power.value = strike * (0.55 + 0.45 * settle) * (1 + 0.09 * bass(t) * settle * (1 - surge)) * (1 - 0.55 * hush) * (1 + 0.6 * surge + 0.4 * open);
+  const power = LIGHT.power.value = (1 + 0.09 * bass(t) * live * (1 - surge)) * (1 + 0.9 * surge + 0.4 * open) * (1 - 0.5 * clear);
 
-  const { door, slit, inside, sign, figure, shadow, hazeMat, dust, grit, floor, key, hemi, reds, spill, steel, stone } = parts;
-  inside.material.uniforms.uPower.value = strike * (0.75 + 0.45 * open);
+  const { door, slit, hole, sign, streak, fan, hazeMat, dust, grit, floor, key, hemi, reds, spill, steel, stone } = parts;
   door.L.position.x = -gap / 2; door.R.position.x = gap / 2;
   slit.scale.x = gap;
   slit.material.uniforms.uFade.value = 1 - smooth(0.0, 0.05, open);
   slit.visible = open < 0.05;
-  sign.material.color.setScalar(0.42 * power * LIGHT.extent.value * (1 - smooth(0.0, 0.14, open)));
-  figure.visible = shadow.visible = open > 0.004;
-  figure.position.x = Math.sin(t * 0.9) * 0.01;
-  shadow.material.uniforms.uOn.value = smooth(0.03, 0.3, open);
+  sign.material.color.setScalar(0.42 * power * (1 - smooth(0.0, 0.14, open)));
+  hole.material.uniforms.uPower.value = (0.7 + 0.3 * open) * (1 + 0.5 * surge);
+  hole.material.uniforms.uClear.value = clear;
+  streak.visible = opening && o < 0.6;
+  streak.material.uniforms.uOn.value = opening ? smooth(0, 0.05, o) * Math.exp(-Math.max(o - 0.05, 0) * 7) : 0;
 
-  const keyOn = q ? mix(0.55, 1, smooth(0, 1.0, a)) : smooth(1.0, 4.2, a);
-  // (as the door opens the eye closes down on the light inside: everything outside falls away into shadow)
-  const dim = 1 - 0.78 * smooth(0.02, 0.6, open);
+  // (as the door opens the eye closes down on the light in the doorway: everything outside falls away into shadow)
+  const dim = 1 - 0.7 * smooth(0.02, 0.6, open);
   key.intensity = 330 * keyOn * dim;
   hemi.intensity = 0.3 * (0.25 + 0.75 * keyOn) * dim;
   steel.envMapIntensity = (1.5 * keyOn + 0.15 * power) * dim;
   stone.envMapIntensity = (1.25 * keyOn + 0.12 * power) * dim;
   hazeMat.uniforms.uKey.value = keyOn;
   dust.material.uniforms.uKey.value = keyOn; grit.material.uniforms.uKey.value = keyOn;
-  grit.material.uniforms.uFall.value = o < 0 ? -1 : Math.max(o - 0.3, 0);
-    const hug = 1 - 0.88 * smooth(0.0, 0.32, open);                   // open, the light no longer lies on the door's own face
+  grit.material.uniforms.uFall.value = opening ? Math.max(o - 0.05, 0) * 1.6 : -1;
+  fan.material.uniforms.uNear.value = 1 - smooth(0.3, 0.8, go);
+  const hug = 1 - 0.6 * smooth(0.0, 0.32, open);                   // open, less of the light lies on the door's own face
   LIGHT.glow.value = power * hug;
   for (const l of reds) l.intensity = 1.1 * l.userData.k * power * hug;
-  spill.intensity = 42 * open;
+  spill.intensity = 42 * open * (1 - 0.6 * clear);
   const fu = floor.material.uniforms;
   fu.uTime.value = t; fu.uPower.value = power; fu.uOpen.value = open; fu.uKey.value = keyOn;
 
-  // where we stand: out of the passage and up to the door, then barely moving; the pointer's small sway; then, on
-  // "yes", in through the light
+  // where we stand: barely moving, the pointer's small sway; then, on "yes", in through the doorway
   view.par.lerp(view.aim, 0.06);
   const v = view.v;
-  // (first visit: still while the sign is struck, moving off as its light runs the joint, a long slowing into place)
-  const walk = smooth(0, 1, a / 6.4);
-  const near = q ? 1 - 0.1 * (1 - easeOut3(a / 1.6)) : 1 - Math.pow(1 - walk, 1.7);
-  const creep = 1 - 0.035 * smooth(3, 50, a);
-  const yb = mix(v.far.yb, v.hero.yb, near) * creep, yt = mix(v.far.yt, v.hero.yt, near) * creep;
-  const s = stand(yb, yt, v.fov);
-  const go = o < 0 ? 0 : easeIn(clamp((o - 0.7) / 2.3), 2.6);
-  const shake = o < 0 ? 0 : Math.exp(-Math.max(o - 0.3, 0) * 2.0) * smooth(0.2, 0.42, o) * 0.03;
+  const creep = 1 - 0.035 * smooth(3, 50, L);
+  const s = stand(v.hero.yb * creep, v.hero.yt * creep, v.fov);
+  const sway = 1 - smooth(0.12, 0.5, opening ? o : 0);
+  const shake = opening ? Math.exp(-Math.max(o - 0.09, 0) * 9) * jolt * 0.03 + 0.007 * Math.sin(Math.PI * clamp((o - T.part[0]) / T.part[1])) : 0;
   camera.position.set(
-    view.par.x * 0.7 * (1 - go) + Math.sin(t * 61) * shake,
-    mix(EYE + view.par.y * 0.3, 1.45, go) + Math.sin(t * 73 + 1) * shake,
-    mix(s.d, 0.4, go));
-  camera.fov = v.fov + 10 * go;
+    view.par.x * 0.7 * sway + Math.sin(t * 61) * shake,
+    mix(EYE + view.par.y * 0.3 * sway, 1.55, rush) + Math.sin(t * 73 + 1) * shake,
+    mix(s.d, THROUGH, rush));
+  camera.fov = v.fov + 14 * easeIn(go, 1.6);
   camera.updateProjectionMatrix();
-  camera.lookAt(0, mix(s.lookY, 1.5, go), mix(0, INSIDE - 4, go));
+  camera.lookAt(0, mix(s.lookY, 1.55, rush), mix(0, INSIDE - 6, rush));
 
-  fx.bloom.strength = 0.42 + 0.18 * surge + 0.3 * open;
-  fx.film.uniforms.uTime.value = t;
-  fx.film.uniforms.uFlash.value = o < 0 ? 0 : smooth(2.2, 2.95, o);
+  fx.bloom.strength = 0.42 + 0.3 * surge + 0.12 * open;
+  const fu2 = fx.film.uniforms;
+  fu2.uTime.value = t;
+  fu2.uGrain.value = 0.04 * live;
+  fu2.uBlur.value = 0.13 * smooth(0.25, 0.75, go);
   for (const p of [dust, grit]) p.material.uniforms.uPx.value = renderer.getPixelRatio() * Math.min(innerHeight, 1000) / 800;
 
-  // the question is there from the first moment (it never waits for the picture) and goes when the answer comes
-  gate.style.setProperty('--d3-ui', (o < 0 ? 1 : 1 - smooth(0, 0.22, o)).toFixed(3));
-  // the picture comes up out of the dark it was waited for in, and at the end gives way to the page
-  canvas.style.opacity = (smooth(0, 0.35, a) * (o < 0 ? 1 : 1 - smooth(3.0, 3.7, o))).toFixed(3);
-  if (o >= 2.9 && story.onCover) { const f = story.onCover; story.onCover = null; f(); }
-  if (o >= 3.7 && story.done) { const f = story.done; story.done = null; f(); }
+  if (opening) {
+    // the question goes as the answer comes; at the end, the last of the picture
+    gate.style.setProperty('--d3-ui', (1 - smooth(0, 0.18, o)).toFixed(3));
+    canvas.style.opacity = (1 - smooth(T.fade[0], T.fade[1], o)).toFixed(3);
+    if (o >= T.begin && story.onBegin) { const f = story.onBegin; story.onBegin = null; f(); }
+    if (o >= T.fade[1] && story.done) { const f = story.done; story.done = null; f(); }
+  }
 }
 
+/** The window: the poster shown for its shape (frames.js), cut to it as the page cuts it (cover: filling the window,
+ *  centred). The camera takes the poster's own view and draws only the part of it the window shows. */
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = innerHeight, aw = w / h;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  if (fx) { fx.composer.setPixelRatio(renderer.getPixelRatio()); fx.composer.setSize(w, h); fx.film.uniforms.uAspect.value = w / h; }
+  const f = frameFor(aw), ap = f.w / f.h;
+  const crop = aw >= ap ? [0, (1 - ap / aw) / 2, 1, ap / aw] : [(1 - aw / ap) / 2, 0, aw / ap, 1];
+  camera.aspect = ap;
+  camera.setViewOffset(1000 * ap, 1000, crop[0] * 1000 * ap, crop[1] * 1000, crop[2] * 1000 * ap, crop[3] * 1000);
+  if (fx) {
+    fx.composer.setPixelRatio(renderer.getPixelRatio()); fx.composer.setSize(w, h);
+    fx.film.uniforms.uAspect.value = ap; fx.film.uniforms.uCrop.value.set(...crop);
+  }
   if (parts) layout();
 }
 
@@ -712,25 +715,38 @@ async function start() {
   parts = await build();
   fx = post(innerWidth, innerHeight);
   resize();
-  // Is it worth showing here? Three frames nobody sees, small ones, of the door standing lit. The first builds the
-  // shaders; the other two are timed, and a point on the joint is read back from the last. A browser drawing without
-  // a graphics card takes a second or more over such a frame (and would take ten over a full one), and one that
-  // cannot draw this kind of picture leaves that point black: either way this fails and AgeGate.astro keeps the
-  // flat door. (?door=3d in the address shows the scene regardless.)
+  // The shaders, built before the first frame where the graphics driver can work on them side by side, without
+  // holding up the page (bound to the picture the scene is drawn into: a material is built for where it draws).
+  renderer.setRenderTarget(fx.composer.readBuffer);
+  await renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  // Is it worth showing here? Three frames nobody sees, small ones, of the door standing lit. The first finishes
+  // building (the film's own passes, the lamp's shadow); the other two are timed, and a point on the joint is read
+  // back from the last. A browser drawing without a graphics card takes a second or more over such a frame (and would
+  // take ten over a full one), and one that cannot draw this kind of picture leaves that point black: either way
+  // this fails and AgeGate.astro keeps the poster. (?door=3d in the address shows the scene regardless.)
   const gl = renderer.getContext(), px = new Uint8Array(4), full = renderer.getPixelRatio();
   renderer.setPixelRatio(0.3); resize();
-  story.t0 = -10;
-  const frame = () => { const t = performance.now(); update(0); fx.composer.render(); gl.readPixels(gl.drawingBufferWidth >> 1, Math.round(gl.drawingBufferHeight * 0.69), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
-  renderer.compile(scene, camera); frame();
+  const frame = () => { const t = performance.now(); draw(POSTER_T); gl.readPixels(gl.drawingBufferWidth >> 1, Math.round(gl.drawingBufferHeight * 0.69), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
+  frame();
   const cost = Math.min(frame(), frame());
-  story.t0 = 0;
-  canvas.style.opacity = '0';
   renderer.setPixelRatio(full); resize();
+  if (POSTER) {
+    // a poster: one frame, kept on the canvas for tools/door3d/posters.mjs
+    draw(POSTER_T);
+    document.documentElement.dataset.d3poster = 'ready';
+    return { run() {}, open: () => Promise.resolve(), stop() {} };
+  }
   if (Q.get('door') !== '3d') {
     if (px[0] < 40) throw new Error('door3d: nothing is drawn here');
     if (cost > 60) throw new Error(`door3d: too slow here (${Math.round(cost)} ms for a small frame)`);
   }
-  const now = () => performance.now() / 1000;
+  draw(POSTER_T);
+  // (for tools: ?d3debug stops the scene's own clock, and window.__door3d.at(s) draws the moment s seconds into its
+  // life, or into the opening once "yes" has been pressed)
+  let manual = Q.has('d3debug') ? 0 : -1;
+  const clock = () => (manual >= 0 ? POSTER_T + manual : POSTER_T + (performance.now() / 1000 - story.t0));   // the scene's own time
+  if (manual >= 0) window.__door3d = { at(s) { manual = (story.yes >= 0 ? story.yes - POSTER_T : 0) + s; draw(clock()); } };
   // the picture leans with the pointer; on a touch screen, with a finger dragged across it, and settles back when it lifts
   const onMove = (e) => view.aim.set((e.clientX / innerWidth - 0.5) * 2, -(e.clientY / innerHeight - 0.5) * 2);
   const onUp = (e) => { if (e.pointerType === 'touch') view.aim.set(0, 0); };
@@ -740,15 +756,22 @@ async function start() {
   const loop = (ms) => {
     raf = requestAnimationFrame(loop);
     if (document.hidden) return;
-    draw(now());
+    draw(clock());
     const dt = ms - last; last = ms;
-    if (++seen > 40 && dt > 0 && dt < 200) { sum += dt; if (++n === 40) { if (sum / n > 25 && pr > 0.8) { pr = Math.max(0.75, pr * 0.82); renderer.setPixelRatio(pr); resize(); } sum = n = 0; } }
+    if (++seen > 40 && dt > 0 && dt < 200 && story.yes < 0) { sum += dt; if (++n === 40) { if (sum / n > 25 && pr > 0.8) { pr = Math.max(0.75, pr * 0.82); renderer.setPixelRatio(pr); resize(); } sum = n = 0; } }
   };
   return {
-    /** The door arrives (quick: for someone who has seen it arrive before). */
-    arrive(quick) { story.quick = quick; story.t0 = now(); for (const [ev, fn] of heard) addEventListener(ev, fn); raf = requestAnimationFrame(loop); },
-    /** "Yes". onCover: called once the picture is all light (the page may begin behind it); resolves when it has gone. */
-    open({ onCover } = {}) { return new Promise((done) => { story.onCover = onCover || null; story.done = done; story.yes = now(); }); },
+    /** Comes alive: from the poster's own moment, framed and lit as it is. */
+    run() {
+      story.t0 = performance.now() / 1000;
+      // (the window may have changed since the scene was made ready)
+      resize(); draw(clock());
+      for (const [ev, fn] of heard) addEventListener(ev, fn);
+      if (manual < 0) raf = requestAnimationFrame(loop);
+    },
+    /** "Yes". onBegin: called as the slabs come loose (the page may begin: it shows through the doorway); resolves
+     *  once the picture has gone and the page is all there is. */
+    open({ onBegin } = {}) { return new Promise((done) => { story.onBegin = onBegin || null; story.done = done; story.yes = clock(); canvas.style.transition = 'none'; }); },
     stop() { cancelAnimationFrame(raf); for (const [ev, fn] of heard) removeEventListener(ev, fn); try { renderer.dispose(); renderer.forceContextLoss(); } catch {} canvas.remove(); },
   };
 }

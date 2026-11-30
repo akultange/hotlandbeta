@@ -74,7 +74,7 @@ const first = data[0];
 
   type A = { name: string; lines: [string, string]; src: string; hot?: string; frame: unknown };
   type Ctl = {
-    set: (s: { turn?: number; enter?: number; leave?: number; drift?: number }) => void;
+    set: (s: { turn?: number; intro?: number; enter?: number; leave?: number; drift?: number }) => void;
     run: (on: boolean) => void;
     resize: () => void;
     pick: (x: number, y: number) => boolean;
