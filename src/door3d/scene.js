@@ -746,6 +746,8 @@ async function start() {
   let manual = Q.has('d3debug') ? 0 : -1;
   const clock = () => (manual >= 0 ? POSTER_T + manual : POSTER_T + (performance.now() / 1000 - story.t0));   // the scene's own time
   if (manual >= 0) window.__door3d = { at(s) { manual = (story.yes >= 0 ? story.yes - POSTER_T : 0) + s; draw(clock()); } };
+  // (?d3probe: the scene's parts, to switch them off one at a time while looking for what costs what)
+  if (Q.has('d3probe')) window.__d3probe = { renderer, scene, camera, fx, parts };
   // the picture leans with the pointer; on a touch screen, with a finger dragged across it, and settles back when it lifts
   const onMove = (e) => view.aim.set((e.clientX / view.w - 0.5) * 2, -(e.clientY / view.h - 0.5) * 2);
   const onUp = (e) => { if (e.pointerType === 'touch') view.aim.set(0, 0); };
