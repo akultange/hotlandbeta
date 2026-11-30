@@ -50,7 +50,7 @@ const shape = (h: { paths: string[]; width: number }) =>
       <picture>
         {FRAMES.slice(0, -1).map((f) => <source media={`(max-aspect-ratio: ${ratio(f.upTo)})`} srcset={posterUrl(f.id, kind)} />)}
         <img class={`d3-${kind} ungraded`} src={posterUrl(FRAMES[FRAMES.length - 1].id, kind)} alt="" loading="lazy" decoding="async" fetchpriority="high"
-          onload={`this.closest('.gate').classList.add('d3-${kind}-in')`} onerror={`this.closest('.gate').classList.add('d3-${kind}-x')`} />
+          onload={`this.closest('.gate').classList.add('d3-${kind}-in');performance.mark('door:${kind}')`} onerror={`this.closest('.gate').classList.add('d3-${kind}-x')`} />
       </picture>
     ))}
   </div>
@@ -184,6 +184,7 @@ const shape = (h: { paths: string[]; width: number }) =>
       import('../door3d/scene.js').then((m) => m.ready).then(async (d) => {
         if (has('out') || root.classList.contains('age-ok') || !root.classList.contains('d3')) { d.stop(); return; }
         door3d = d;
+        performance.mark('door:scene-ready');
         // The scene takes over once the poster has finished arriving. A poster still on its way is waited for a
         // little (a second), one that has begun to arrive for its whole entrance (at most four). Its life begins
         // as it fades in: until then its last frame is the poster's own moment.
@@ -192,6 +193,7 @@ const shape = (h: { paths: string[]; width: number }) =>
         if (door3d !== d || has('out')) return;
         d.run();
         root.classList.add('d3-on');
+        performance.mark('door:scene-on');
         setTimeout(() => { if (door3d === d) root.classList.add('d3-live'); }, 700);
       }).catch((err) => {
         console.error(err);
