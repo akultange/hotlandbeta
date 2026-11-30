@@ -120,11 +120,13 @@ const shape = (h: { paths: string[]; width: number }) =>
   // The page behind is not drawn while the door arrives (gate.css). Once the whole arrival is over (the band of
   // light has crossed the name, about 2.6 s in) and the browser has a free moment, the page is drawn behind the
   // door, so the answer has nothing left to paint; drawing it earlier cost the arrival its last frames.
+  // (The door as a place arrives as a picture whose light is struck by the compositor alone: the page can be drawn
+  // behind it at once, while that plays, and an early "yes" then has nothing to paint either.)
   if (behind.length) {
     const set = () => root.classList.add('door-set');
     const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(set, { timeout: 1200 }) : setTimeout(set, 200));
     if (!root.classList.contains('motion') || root.classList.contains('door-still')) set();
-    else setTimeout(idle, 3000);
+    else setTimeout(idle, root.classList.contains('d3') ? 300 : 3000);
   }
 
   /* The door as a place (src/door3d). Where the browser can draw in three dimensions and the visitor has not asked
